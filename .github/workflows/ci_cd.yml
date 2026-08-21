@@ -1,0 +1,80 @@
+name: CI/CD Pipeline - Flutter Release APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build_and_release:
+    name: Build, Analyze & Release APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Verify Code Formatting
+        run: dart format --set-exit-if-changed .
+
+      - name: Run Flutter Analyze
+        run: flutter analyze
+
+      - name: Build Android Release APK
+        run: flutter build apk --release
+
+      - name: Determine Version Tag
+        id: tag_name
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG_NAME="${{ github.ref_name }}"
+          else
+            TAG_NAME="v1.0.${{ github.run_number }}"
+          fi
+          echo "TAG_NAME=$TAG_NAME" >> $GITHUB_ENV
+
+      - name: Create GitHub Release and Upload APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG_NAME }}
+          name: Release ${{ env.TAG_NAME }}
+          body: |
+            ## 🚀 Release Automatizado - Guía de Ruta Arístides Bastidas (Android)
+            
+            Este release fue construido y verificado automáticamente por el pipeline CI/CD de GitHub Actions.
+            
+            ### 📌 Verificaciones completadas exitosamente:
+            - ✅ `dart format --set-exit-if-changed .` (Formateo de código oficial)
+            - ✅ `flutter analyze` (0 errores, 0 advertencias)
+            - ✅ `flutter build apk --release` (APK de producción)
+            
+            ### 📦 Descargas:
+            - Descarga el archivo `app-release.apk` adjunto para instalar la aplicación en cualquier dispositivo Android.
+          files: build/app/outputs/flutter-apk/app-release.apk
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

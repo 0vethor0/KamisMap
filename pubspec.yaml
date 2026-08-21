@@ -1,0 +1,52 @@
+name: ruta_aristides_bastidas
+description: Guía de ruta offline - Aristides Bastidas
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.11.5 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+
+  # Mapa
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+
+  # GPS
+  geolocator: ^13.0.1
+  permission_handler: ^11.3.1
+
+  # Base de datos y almacenamiento
+  sqflite: ^2.3.3+1
+  path: ^1.9.0
+  path_provider: ^2.1.4
+
+  # Cámara y galería
+  image_picker: ^1.1.2
+
+  # Exportación
+  pdf: ^3.11.1
+  excel: ^4.0.6
+  docx_template: ^0.4.0
+  printing: ^5.13.3
+  open_file: ^3.5.4
+  share_plus: ^10.0.2
+
+  # Utilidades
+  intl: ^0.19.0
+  uuid: ^4.5.1
+  http: ^1.2.1
+  archive: ^3.6.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/placeholder.txt

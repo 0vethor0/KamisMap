@@ -1,0 +1,66 @@
+# Miscellaneous & OS
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+
+# IDE & Editors (IntelliJ, Android Studio, VSCode)
+*.iml
+*.ipr
+*.iws
+.idea/
+.vscode/
+*.workspace
+
+# Flutter / Dart / Pub Generated Files
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+/build/
+/coverage/
+**/doc/api/
+**/ios/Flutter/.last_build_id
+
+# Android Specific
+.gradle/
+**/android/.gradle/
+**/android/app/build/
+**/android/captures/
+**/android/local.properties
+**/android/app/debug/
+**/android/app/profile/
+**/android/app/release/
+
+# Sensitive Keys, Credentials & Certificates
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+local.properties
+google-services.json
+GoogleService-Info.plist
+.env
+*.env
+
+# Compiled Binaries & Release Artifacts
+*.apk
+*.aab
+app.*.symbols
+app.*.map.json
