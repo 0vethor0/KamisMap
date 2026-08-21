@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../models/punto_inspeccion.dart';
 import '../data/ruta_aristides.dart';
 import '../database/database_helper.dart';
 import '../widgets/photo_picker_widget.dart';
+import '../services/photo_service.dart';
 
 class FormularioScreen extends StatefulWidget {
   final PuntoInspeccion punto;
@@ -118,6 +122,7 @@ class _FormularioScreenState extends State<FormularioScreen> {
     );
 
     _fotosPaths = List.from(p.fotosPaths);
+    _retrieveLostPhotoIfAny();
   }
 
   @override
@@ -256,6 +261,24 @@ class _FormularioScreenState extends State<FormularioScreen> {
     );
 
     await DatabaseHelper.instance.savePunto(puntoActualizado);
+  }
+
+  Future<void> _retrieveLostPhotoIfAny() async {
+    try {
+      final response = await ImagePicker().retrieveLostData();
+      if (response.isEmpty || response.file == null) return;
+
+      final savedPath = await PhotoService.savePhotoLocally(
+        File(response.file!.path),
+        widget.punto.id,
+      );
+      if (savedPath != null && mounted) {
+        setState(() => _fotosPaths.add(savedPath));
+        await _autoSaveDraft(); // persistir inmediatamente
+      }
+    } catch (e) {
+      debugPrint('No se pudo recuperar foto perdida: $e');
+    }
   }
 
   @override

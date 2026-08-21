@@ -35,6 +35,7 @@ class _MapaScreenState extends State<MapaScreen> {
 
   // Mapa Vectorial Offline
   bool _mapInitialized = false;
+  bool _mapInitError = false;
   PmTilesVectorTileProvider? _tileProvider;
   renderer.Theme? _mapTheme;
 
@@ -74,6 +75,9 @@ class _MapaScreenState extends State<MapaScreen> {
       });
     } catch (e) {
       debugPrint("Error al inicializar el mapa vectorial offline: $e");
+      if (mounted) {
+        setState(() => _mapInitError = true);
+      }
     }
   }
 
@@ -405,6 +409,36 @@ class _MapaScreenState extends State<MapaScreen> {
                   color: Color(0xFF007AFF),
                   shape: BoxShape.circle,
                 ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_mapInitError) {
+      return Scaffold(
+        backgroundColor: const Color(0xFF0A0E1A),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.map_outlined, color: Colors.redAccent, size: 48),
+              const SizedBox(height: 12),
+              const Text(
+                'No se pudo cargar el mapa offline',
+                style: TextStyle(color: Colors.white),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: () {
+                  setState(() {
+                    _mapInitError = false;
+                    _mapInitialized = false;
+                  });
+                  _initMapOffline();
+                },
+                child: const Text('Reintentar'),
               ),
             ],
           ),
