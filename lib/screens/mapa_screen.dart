@@ -68,7 +68,7 @@ class _MapaScreenState extends State<MapaScreen> {
       _tileProvider = await PmTilesVectorTileProvider.fromSource(
         localFile.path,
       );
-      _mapTheme = renderer.ProvidedThemes.lightTheme();
+      _mapTheme = ProtomapsThemes.lightV4();
 
       setState(() {
         _mapInitialized = true;
