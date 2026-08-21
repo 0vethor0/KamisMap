@@ -65,7 +65,7 @@ class CachedTileImage extends ImageProvider<CachedTileImage> {
         final bytes = await file.readAsBytes();
         if (bytes.isNotEmpty) {
           final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-          return decode(buffer);
+          return await decode(buffer);
         }
       }
 
@@ -81,7 +81,7 @@ class CachedTileImage extends ImageProvider<CachedTileImage> {
           await file.writeAsBytes(bytes);
 
           final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-          return decode(buffer);
+          return await decode(buffer);
         }
       }
     } catch (e) {
