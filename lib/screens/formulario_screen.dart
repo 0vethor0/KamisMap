@@ -218,6 +218,46 @@ class _FormularioScreenState extends State<FormularioScreen> {
     }
   }
 
+  // Guarda un borrador de la información sin validación estricta y sin cerrar la pantalla
+  Future<void> _autoSaveDraft() async {
+    final int cantidadCamaras =
+        int.tryParse(_cantidadCamarasController.text) ?? 0;
+
+    final puntoActualizado = PuntoInspeccion(
+      id: widget.punto.id,
+      nombre: widget.punto.nombre,
+      lat: widget.punto.lat,
+      lon: widget.punto.lon,
+      orden: widget.punto.orden,
+      tecnicoResponsable: _tecnicoController.text.trim(),
+      cedula: _cedulaController.text.trim(),
+      cantidadCamaras: cantidadCamaras,
+      estadoCamaras: _estadoCamaras,
+      estadoLugar: _estadoLugar,
+      hayLuzElectrica: _hayLuzElectrica,
+      tiposConexion: _tiposConexionSeleccionados,
+      empresaContactar: _empresaController.text.trim().isEmpty
+          ? null
+          : _empresaController.text.trim(),
+      permisosTramitar: _permisosController.text.trim().isEmpty
+          ? null
+          : _permisosController.text.trim(),
+      entornoRiesgos: _riesgosSeleccionados,
+      seRealizoMantenimiento: _seRealizoMantenimiento,
+      fechaMantenimiento: _seRealizoMantenimiento ? _fechaMantenimiento : null,
+      detalleMantenimiento: _seRealizoMantenimiento
+          ? _detalleMantenimientoController.text.trim()
+          : null,
+      clasificacionFinal: _clasificacionFinal,
+      observacionesGenerales: _observacionesController.text.trim().isEmpty
+          ? null
+          : _observacionesController.text.trim(),
+      fotosPaths: _fotosPaths,
+    );
+
+    await DatabaseHelper.instance.savePunto(puntoActualizado);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -492,6 +532,7 @@ class _FormularioScreenState extends State<FormularioScreen> {
               child: PhotoPickerWidget(
                 fotosPaths: _fotosPaths,
                 puntoId: widget.punto.id,
+                onBeforePick: _autoSaveDraft,
                 onPhotoAdded: (path) {
                   setState(() {
                     _fotosPaths.add(path);

@@ -24,31 +24,44 @@ class LocationService {
     return true;
   }
 
-  // Obtiene la ubicación actual del usuario de forma asíncrona
+  // Obtiene la ubicación actual del usuario de forma asíncrona optimizado para offline
   static Future<Position?> getCurrentLocation() async {
     final hasPermission = await requestLocationPermission();
     if (!hasPermission) return null;
 
     try {
+      final locationSettings = AndroidSettings(
+        accuracy: LocationAccuracy.high,
+        timeLimit: const Duration(seconds: 7),
+        forceLocationManager:
+            true, // Optimizado offline: usa GPS nativo directamente
+      );
       return await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 5),
-        ),
+        locationSettings: locationSettings,
       );
     } catch (e) {
-      // Retorna null si falla o expira el tiempo
-      return null;
+      try {
+        return await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 5),
+          ),
+        );
+      } catch (_) {
+        return null;
+      }
     }
   }
 
-  // Obtiene un stream continuo de actualizaciones de posición
+  // Obtiene un stream continuo de actualizaciones de posición optimizado para offline
   static Stream<Position> getLocationStream() {
-    return Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 5, // Notifica al mover 5 metros
-      ),
+    final locationSettings = AndroidSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 3, // Notifica al mover 3 metros
+      intervalDuration: const Duration(seconds: 2),
+      forceLocationManager:
+          true, // Optimizado offline: usa GPS nativo directamente
     );
+    return Geolocator.getPositionStream(locationSettings: locationSettings);
   }
 }

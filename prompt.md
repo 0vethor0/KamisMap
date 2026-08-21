@@ -1,217 +1,184 @@
+plan de acción estructurado a nivel de código para completar la implementación:
 
----
+### 1. Sistema de Autoguardado (Corrección de la Cámara)
 
-### 1. `pubspec.yaml` (dependencias recomendadas)
+Cuando Android destruye la actividad por falta de memoria, el estado de los controladores se pierde. La solución es persistir el borrador en SQLite justo antes de abrir el `ImagePicker`.
+
+**En `lib/widgets/photo_picker_widget.dart`:**
+Debes inyectar un callback que notifique a la pantalla principal antes de invocar la cámara.
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+class PhotoPickerWidget extends StatelessWidget {
+  final Function(String) onPhotoSelected;
+  final VoidCallback? onBeforePick; // <-- Nuevo callback
+
+  const PhotoPickerWidget({
+    Key? key,
+    required this.onPhotoSelected,
+    this.onBeforePick, // <-- Añadir al constructor
+  }) : super(key: key);
+
+  Future<void> _pickImage(ImageSource source) async {
+    // 1. Ejecutar autoguardado antes de abrir la cámara
+    if (onBeforePick != null) {
+      onBeforePick!(); 
+    }
+    
+    // 2. Abrir la cámara/galería
+    final ImagePicker picker = ImagePicker();
+    final XFile? image = await picker.pickImage(source: source);
+    
+    if (image != null) {
+      onPhotoSelected(image.path);
+    }
+  }
+
+  // ... resto de tu código de UI (botones para cámara/galería)
+}
+
+```
+
+**En `lib/screens/formulario_screen.dart`:**
+Implementa el método de autoguardado y pásalo al widget.
+
+```dart
+// Añade este método en tu State
+Future<void> _autoSaveDraft() async {
+  // Construye el objeto con los datos actuales (incluso si están incompletos)
+  final borrador = PuntoInspeccion(
+    id: widget.puntoId ?? 'borrador_temp',
+    observaciones: _observacionesController.text,
+    // ... mapea el resto de los campos actuales
+  );
+
+  // Guarda en SQLite usando tu DatabaseHelper
+  await DatabaseHelper.instance.insertOrUpdate(borrador);
+}
+
+// Al construir el widget de la foto:
+PhotoPickerWidget(
+  onPhotoSelected: (path) {
+    setState(() {
+      _photoPath = path;
+    });
+  },
+  onBeforePick: _autoSaveDraft, // <-- Inyectar el callback
+)
+
+```
+
+### 2. Títulos y Descripciones en los Marcadores
+
+Para darle contexto visual al usuario sin que tenga que interactuar con el mapa, modificaremos la capa de marcadores.
+
+**En `lib/screens/mapa_screen.dart`:**
+Busca tu `MarkerLayer` y actualiza el `builder` o `child` del `Marker`.
+
+```dart
+MarkerLayer(
+  markers: puntosRuta.map((punto) {
+    return Marker(
+      point: LatLng(punto.lat, punto.lon),
+      width: 120, // Aumentar ancho para que quepa el texto
+      height: 60, // Aumentar altura
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.9),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: Colors.blueAccent),
+            ),
+            child: Text(
+              punto.nombre, // <-- Muestra "Plaza Bolívar", etc.
+              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const Icon(Icons.location_on, color: Colors.red, size: 30),
+        ],
+      ),
+    );
+  }).toList(),
+)
+
+```
+
+### 3. Renderizado Vectorial Offline (PMTiles)
+
+El cambio de Raster (OpenStreetMap) a Vectorial Offline requiere un par de pasos para poder leer el archivo `.pmtiles` desde el almacenamiento.
+
+**Paso A: Registrar en `pubspec.yaml**`
+Asegúrate de tener las dependencias y el asset registrado:
 
 ```yaml
-name: ruta_aristides_bastidas
-description: Guía de ruta offline - Aristides Bastidas
-publish_to: 'none'
-version: 1.0.0+1
-
-environment:
-  sdk: '>=3.2.0 <4.0.0'
-
 dependencies:
-  flutter:
-    sdk: flutter
-  cupertino_icons: ^1.0.8
+  flutter_map: ^6.0.0
+  vector_map_tiles: ^5.0.0
+  vector_map_tiles_pmtiles: ^2.0.0
+  path_provider: ^2.1.1
+  
+assets:
+  - assets/san_pablo.pmtiles
 
-  # Mapa
-  flutter_map: ^7.0.2
-  latlong2: ^0.9.1
-
-  # GPS
-  geolocator: ^13.0.1
-  permission_handler: ^11.3.1
-
-  # Base de datos y almacenamiento
-  sqflite: ^2.3.3+1
-  path: ^1.9.0
-  path_provider: ^2.1.4
-
-  # Cámara y galería
-  image_picker: ^1.1.2
-
-  # Exportación
-  pdf: ^3.11.1
-  excel: ^4.0.6
-  docx_template: ^0.4.0          # o usar pdf + printing
-  printing: ^5.13.3
-  open_file: ^3.5.4
-  share_plus: ^10.0.2
-
-  # Utilidades
-  intl: ^0.19.0
-  uuid: ^4.5.1
-
-dev_dependencies:
-  flutter_test:
-    sdk: flutter
-  flutter_lints: ^4.0.0
-
-flutter:
-  uses-material-design: true
-  assets:
-    - assets/
 ```
 
----
-
-### 2. Modelo de datos (`lib/models/punto_inspeccion.dart`)
+**Paso B: Copiar el Asset y Cargar el Mapa (`mapa_screen.dart`)**
+El motor de PMTiles generalmente necesita leer el archivo desde el sistema de archivos (almacenamiento local), no directamente desde los assets empaquetados.
 
 ```dart
-class PuntoInspeccion {
-  final String id;               // ej: "AB-01"
-  final String nombre;
-  final double lat;
-  final double lon;
-  final int orden;               // orden en la ruta
+import 'dart:io';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:path_provider/path_provider.dart';
+import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
+import 'package:vector_map_tiles/vector_map_tiles.dart';
 
-  // Formulario
-  String? tecnicoResponsable;
-  String? cedula;
-  int? cantidadCamaras;
-  String? estadoCamaras;         // Muy malo, Malo, Aceptable, Excelente, Óptimo
-  String? estadoLugar;
-  bool? hayLuzElectrica;
-  List<String> tiposConexion;
-  String? empresaContactar;
-  String? permisosTramitar;
-  List<String> entornoRiesgos;
-  bool? seRealizoMantenimiento;
-  DateTime? fechaMantenimiento;
-  String? detalleMantenimiento;
-  String? clasificacionFinal;
-  String? observacionesGenerales;
-  List<String> fotosPaths;       // rutas locales de las imágenes
+// 1. Método para inicializar (llámalo en el initState)
+Future<String> _initOfflineMap() async {
+  final directory = await getApplicationDocumentsDirectory();
+  final path = '${directory.path}/san_pablo.pmtiles';
+  final file = File(path);
 
-  PuntoInspeccion({
-    required this.id,
-    required this.nombre,
-    required this.lat,
-    required this.lon,
-    required this.orden,
-    this.tecnicoResponsable,
-    this.cedula,
-    this.cantidadCamaras,
-    this.estadoCamaras,
-    this.estadoLugar,
-    this.hayLuzElectrica,
-    this.tiposConexion = const [],
-    this.empresaContactar,
-    this.permisosTramitar,
-    this.entornoRiesgos = const [],
-    this.seRealizoMantenimiento,
-    this.fechaMantenimiento,
-    this.detalleMantenimiento,
-    this.clasificacionFinal,
-    this.observacionesGenerales,
-    this.fotosPaths = const [],
-  });
-
-  Map<String, dynamic> toMap() { /* implementar */ }
-  factory PuntoInspeccion.fromMap(Map<String, dynamic> map) { /* implementar */ }
+  if (!await file.exists()) {
+    // Copiar de assets al almacenamiento interno
+    final data = await rootBundle.load('assets/san_pablo.pmtiles');
+    final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    await file.writeAsBytes(bytes);
+  }
+  return path;
 }
+
+// 2. Configurar el VectorTileLayer en tu FlutterMap
+VectorTileLayer(
+  theme: ProvidedThemes.lightTheme(),
+  tileProviders: TileProviders({
+    'openmaptiles': PmTilesVectorTileProvider(
+      url: pathAlArchivoLocal, // El path que retorna _initOfflineMap()
+    ),
+  }),
+)
+
 ```
 
----
+### 4. Trazado Congruente de Rutas
 
-### 3. Datos fijos de la ruta (`lib/data/ruta_aristides.dart`)
+Noté en el fragmento de `ruta_aristides.dart` que ya empezaste a precargar la lista larga de `LatLng` para hacer la curva de las calles de San Pablo. Solo asegúrate de que al dibujar la `Polyline` en tu `mapa_screen.dart`, estés iterando sobre esa lista exacta (`coordenadasRuta`) y no sobre los `puntosRuta` principales.
 
 ```dart
-import 'package:latlong2/latlong.dart';
-import '../models/punto_inspeccion.dart';
-
-const String municipio = 'Arístides Bastidas';
-const String estado = 'Yaracuy';
-
-// Ruta optimizada (inicio y fin en Plaza Bolívar)
-final List<PuntoInspeccion> puntosRuta = [
-  PuntoInspeccion(id: 'AB-00', nombre: 'Plaza Bolívar', lat: 10.246110, lon: -68.845824, orden: 0),
-  PuntoInspeccion(id: 'AB-01', nombre: 'Via Dividive', lat: 10.240956, lon: -68.848386, orden: 1),
-  PuntoInspeccion(id: 'AB-02', nombre: 'Ceiba Tambora', lat: 10.246699, lon: -68.848585, orden: 2),
-  PuntoInspeccion(id: 'AB-03', nombre: 'Ambulatorio Ramon Garces', lat: 10.253458, lon: -68.852327, orden: 3),
-  PuntoInspeccion(id: 'AB-04', nombre: 'Banco Obrero', lat: 10.250798, lon: -68.846050, orden: 4),
-  PuntoInspeccion(id: 'AB-05', nombre: 'Cancha Aristides Bastidas', lat: 10.252219, lon: -68.841150, orden: 5),
-  PuntoInspeccion(id: 'AB-06', nombre: 'Estadio Softball', lat: 10.249395, lon: -68.839482, orden: 6),
-  PuntoInspeccion(id: 'AB-07', nombre: 'Entrada San Pablo', lat: 10.248659, lon: -68.833653, orden: 7),
-  PuntoInspeccion(id: 'AB-08', nombre: 'Entrada Centro', lat: 10.247550, lon: -68.838058, orden: 8),
-  PuntoInspeccion(id: 'AB-09', nombre: 'C.D Luisa Morales', lat: 10.246280, lon: -68.843659, orden: 9),
-  // El punto 0 se repite al final solo para la polyline
-];
-
-List<LatLng> get coordenadasRuta {
-  final coords = puntosRuta.map((p) => LatLng(p.lat, p.lon)).toList();
-  // Cerrar la ruta
-  coords.add(LatLng(puntosRuta.first.lat, puntosRuta.first.lon));
-  return coords;
-}
-```
-
----
-
-### 4. Estructura de carpetas recomendada
+PolylineLayer(
+  polylines: [
+    Polyline(
+      points: coordenadasRuta, // <-- Usar la lista detallada de cientos de puntos
+      color: Colors.blue,
+      strokeWidth: 4.0,
+    ),
+  ],
+)
 
 ```
-lib/
-├── main.dart
-├── data/
-│   └── ruta_aristides.dart
-├── models/
-│   └── punto_inspeccion.dart
-├── database/
-│   └── database_helper.dart
-├── screens/
-│   ├── home_screen.dart          // Lista de puntos + acceso a mapa y exportar
-│   ├── mapa_screen.dart          // Mapa + polyline + marcadores + GPS
-│   ├── formulario_screen.dart    // Checklist completo por punto
-│   └── exportar_screen.dart
-├── services/
-│   ├── location_service.dart
-│   ├── photo_service.dart        // Cámara / galería robusta
-│   └── export_service.dart       // PDF + Excel + Word
-└── widgets/
-    ├── punto_card.dart
-    └── photo_picker_widget.dart
-```
-
----
-
-### 5. Lógica clave que debe implementar tu agente
-
-**Mapa (flutter_map)**
-- Solo mostrar la polyline de la ruta y los marcadores de los 10 puntos.
-- Marcador especial para la ubicación GPS del usuario.
-- Botón para centrar en el usuario y otro para centrar en toda la ruta.
-- Tiles de OpenStreetMap con soporte offline (usar `TileLayer` + cache).
-
-**Formulario por punto**
-- Municipio y Estado ya prellenados: `Arístides Bastidas` / `Yaracuy`.
-- Secciones exactas:
-  1. Personal responsable (Técnico + Cédula)
-  2. Cámaras (cantidad + estado cámaras + estado del lugar)
-  3. Infraestructura (luz, tipos de conexión, empresa, permisos)
-  4. Entorno y riesgos (checkboxes)
-  5. Mantenimiento
-  6. Clasificación final + observaciones
-  7. Fotos de la zona
-
-**Fotos (muy importante)**
-- Usar `image_picker`.
-- Guardar la imagen en el directorio de la app (`getApplicationDocumentsDirectory`).
-- Guardar solo la **ruta local** en SQLite vinculada al `id` del punto.
-- Manejar correctamente el ciclo de vida para que la app no se cierre al abrir la cámara.
-
-**Exportación**
-Al finalizar el llenado de todos los puntos, permitir generar:
-- **PDF** (recomendado para incluir fotos)
-- **Excel** (.xlsx)
-- **Word** (.docx) – si es complejo, priorizar PDF + Excel
-
-El reporte debe incluir:
-- Datos de cada punto (coordenadas + todos los campos del formulario)
-- Las fotos asociadas a cada punto
-
----
-

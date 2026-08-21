@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:vector_map_tiles/vector_map_tiles.dart' as vmt;
+import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
+import 'package:vector_tile_renderer/vector_tile_renderer.dart' as renderer;
 import '../models/punto_inspeccion.dart';
 import '../data/ruta_aristides.dart';
-import '../services/tile_provider.dart';
 import '../services/location_service.dart';
 import '../database/database_helper.dart';
 import 'formulario_screen.dart';
@@ -28,12 +33,48 @@ class _MapaScreenState extends State<MapaScreen> {
   StreamSubscription<Position>? _locationSubscription;
   bool _hasLocationPermission = false;
 
+  // Mapa Vectorial Offline
+  bool _mapInitialized = false;
+  PmTilesVectorTileProvider? _tileProvider;
+  renderer.Theme? _mapTheme;
+
   @override
   void initState() {
     super.initState();
     _puntos = widget.puntos;
     _initLocationTracking();
     _loadFreshPuntos();
+    _initMapOffline();
+  }
+
+  Future<void> _initMapOffline() async {
+    try {
+      final docDir = await getApplicationDocumentsDirectory();
+      final localFile = File('${docDir.path}/san_pablo.pmtiles');
+
+      // Copiar el archivo del mapa desde assets a documentos locales si no existe
+      if (!await localFile.exists()) {
+        final byteData = await rootBundle.load('assets/san_pablo.pmtiles');
+        await localFile.create(recursive: true);
+        await localFile.writeAsBytes(
+          byteData.buffer.asUint8List(
+            byteData.offsetInBytes,
+            byteData.lengthInBytes,
+          ),
+        );
+      }
+
+      _tileProvider = await PmTilesVectorTileProvider.fromSource(
+        localFile.path,
+      );
+      _mapTheme = renderer.ProvidedThemes.lightTheme();
+
+      setState(() {
+        _mapInitialized = true;
+      });
+    } catch (e) {
+      debugPrint("Error al inicializar el mapa vectorial offline: $e");
+    }
   }
 
   @override
@@ -237,14 +278,18 @@ class _MapaScreenState extends State<MapaScreen> {
       final isDone = punto.estaInspeccionado;
       return Marker(
         point: LatLng(punto.lat, punto.lon),
-        width: 44,
-        height: 44,
+        width: 120,
+        height: 80,
+        alignment: Alignment.center,
         child: GestureDetector(
           onTap: () => _showPuntoInfoDialog(punto),
           child: Stack(
             alignment: Alignment.center,
             children: [
+              // Círculo principal
               Container(
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
                   color: isDone
                       ? Colors.green.withValues(alpha: 0.9)
@@ -252,14 +297,12 @@ class _MapaScreenState extends State<MapaScreen> {
                   shape: BoxShape.circle,
                   border: Border.all(
                     color: isDone ? const Color(0xFF00F2FE) : Colors.white70,
-                    width: 2.5,
+                    width: 2.0,
                   ),
-                  boxShadow: [
+                  boxShadow: const [
                     BoxShadow(
-                      color: isDone
-                          ? Colors.green.withValues(alpha: 0.5)
-                          : Colors.black45,
-                      blurRadius: 6,
+                      color: Colors.black45,
+                      blurRadius: 4,
                       spreadRadius: 1,
                     ),
                   ],
@@ -270,21 +313,59 @@ class _MapaScreenState extends State<MapaScreen> {
                     style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
-                      fontSize: 13,
+                      fontSize: 11,
                     ),
                   ),
                 ),
               ),
+              // Icono check si está completado
               if (isDone)
                 const Positioned(
-                  top: 0,
-                  right: 0,
+                  top: 20,
+                  right: 42,
                   child: Icon(
                     Icons.check_circle,
                     color: Color(0xFF00F2FE),
-                    size: 16,
+                    size: 13,
                   ),
                 ),
+              // Etiqueta de nombre abajo
+              Positioned(
+                bottom: 2,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF151B2D).withValues(alpha: 0.95),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: const Color(0xFF00F2FE).withValues(alpha: 0.3),
+                      width: 0.8,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black38,
+                        blurRadius: 3,
+                        offset: Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                  constraints: const BoxConstraints(maxWidth: 110),
+                  child: Text(
+                    punto.nombre,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -331,6 +412,15 @@ class _MapaScreenState extends State<MapaScreen> {
       );
     }
 
+    if (!_mapInitialized) {
+      return const Scaffold(
+        backgroundColor: Color(0xFF0A0E1A),
+        body: Center(
+          child: CircularProgressIndicator(color: Color(0xFF00F2FE)),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: const Color(0xFF0A0E1A),
       appBar: AppBar(
@@ -355,10 +445,9 @@ class _MapaScreenState extends State<MapaScreen> {
               maxZoom: 18.0,
             ),
             children: [
-              TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.kamismap.ruta_aristides_bastidas',
-                tileProvider: CustomCachedTileProvider(),
+              vmt.VectorTileLayer(
+                theme: _mapTheme!,
+                tileProviders: vmt.TileProviders({'protomaps': _tileProvider!}),
               ),
 
               PolylineLayer(

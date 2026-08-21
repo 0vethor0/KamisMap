@@ -5,8 +5,11 @@ import '../services/photo_service.dart';
 
 class PhotoPickerWidget extends StatelessWidget {
   final List<String> fotosPaths;
+  final Future<void> Function()? onBeforePick;
+
   final Function(String path) onPhotoAdded;
   final Function(String path) onPhotoDeleted;
+
   final String puntoId;
 
   const PhotoPickerWidget({
@@ -14,6 +17,7 @@ class PhotoPickerWidget extends StatelessWidget {
     required this.fotosPaths,
     required this.onPhotoAdded,
     required this.onPhotoDeleted,
+    this.onBeforePick,
     required this.puntoId,
   });
 
@@ -61,8 +65,11 @@ class PhotoPickerWidget extends StatelessWidget {
     );
   }
 
-  // Llama al servicio para obtener y guardar la imagen
+  // Guarda la imagen seleccionada en el almacenamiento local permanente.
   Future<void> _pickImage(BuildContext context, ImageSource source) async {
+    if (onBeforePick != null) {
+      await onBeforePick!();
+    }
     final file = await PhotoService.pickPhoto(source);
     if (file != null) {
       final savedPath = await PhotoService.savePhotoLocally(file, puntoId);
